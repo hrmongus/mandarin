@@ -880,7 +880,9 @@ function buildQueue(modeId,lesson,ahead){
   }
   const ord=newestOrder();
   const dueR=recs.filter(r=>r.due.length).sort((x,y)=>x.due[0][0]-y.due[0][0]);
-  const freshR=recs.filter(r=>!r.due.length&&r.fresh.length).sort((x,y)=>ord(x.it,y.it));
+  const flt=new Map();for(const it of items()){const l=it.lesson||'Unsorted';flt.set(l,Math.max(flt.get(l)||0,it.created||0))}
+  const fp=it=>it.prio??2,flr=it=>-(flt.get(it.lesson||'Unsorted')||0);
+  const freshR=recs.filter(r=>!r.due.length&&r.fresh.length).sort((x,y)=>((fp(x.it)===3)-(fp(y.it)===3))||(flr(x.it)-flr(y.it))||(fp(x.it)-fp(y.it))||((x.it.created||0)-(y.it.created||0)));
   const nNew=Math.min(freshR.length,Math.max(NEW_SLOTS,SESSION-dueR.length));
   const newPick=freshR.slice(0,nNew),duePick=dueR.slice(0,SESSION-nNew);
   // round starts with the newest material: new, review, new, review…
@@ -928,7 +930,10 @@ function fcPick(){
   const rnd=a=>a[Math.floor(Math.random()*a.length)];
   const ord=newestOrder();
   const touched=it=>FC_KEYS.some(k=>it.srs?.[k]);
-  const fresh=c.filter(x=>!x.s).sort((a,b)=>(touched(a.it)-touched(b.it))||ord(a.it,b.it));
+  const lt=new Map();for(const it of items()){const l=it.lesson||'Unsorted';lt.set(l,Math.max(lt.get(l)||0,it.created||0))}
+  const prio=it=>it.prio??2,lr=it=>-(lt.get(it.lesson||'Unsorted')||0);
+  let fresh=c.filter(x=>!x.s).sort((a,b)=>(touched(a.it)-touched(b.it))||(lr(a.it)-lr(b.it))||(prio(a.it)-prio(b.it))||((a.it.created||0)-(b.it.created||0)));
+  if(fresh.some(x=>prio(x.it)<3))fresh=fresh.filter(x=>prio(x.it)<3);
   const missed=c.filter(x=>x.s&&x.s.due<=now&&!x.s.streak).sort((a,b)=>a.s.due-b.s.due);
   const review=c.filter(x=>x.s&&x.s.due<=now&&x.s.streak).sort((a,b)=>ord(a.it,b.it));
   fc.turn=(fc.turn||0)+1;
@@ -1348,13 +1353,16 @@ Rules:
 - "en": concise English. For words, give the meaning taught in this material; separate alternative meanings with "; ". For sentences, a natural translation. If the material gives a translation, use it.
 - "gloss": for every sentence, and for words that are really multi-word phrases (3+ syllables made of separate words), a word-by-word literal gloss: split the pinyin into words (keep every syllable in order, no punctuation) and give each a 1-3 word literal English meaning; particles get a short tag like (question), (possessive), (done). Omit "gloss" for single words.
 - "topics": 1-3 sub-lesson topics for every word and sentence, picked from this list: Numbers, Dates & time, Food & drink, Family, Age & body, Jobs & work, Countries & people, Colors & clothes, Weather, Feelings & states, Greetings & phrases, Question words. Numbers covers number words, counting, measure words, quantities and phone numbers. Only if an item clearly fits none of these and the material teaches a distinct theme, add one new topic of 1-3 words in the same style. Use [] for grammar words like 的, 是, 了.
+- "core": true for the heart of the lesson: the vocabulary the lesson is built around (its title topic, new-word list, the words the dialogues and exercises keep using) and its key pattern sentences. false for side material: words that appear once in passing, examples of a category shown in a picture, map, calendar or list (provinces, holidays, lunar dates), and incidental words. Most lessons have 10-30 core items.
+- Make sure every core word of the lesson has its own word card, even if it only appears inside sentences (e.g. a lesson on dates must have cards for 年, 月, 号, 几号, 今年, 星期几 if it uses them).
+- Skip decoration and interface text: app or website buttons (搜索, 休), lesson numbers (第三课), grammar-term labels (名词谓语句), calendar cells, solar terms, page furniture.
 - No cards for single characters that are only parts of a word (e.g. 星 and 期 from 星期, 朋 from 朋友): add the whole word instead. Only add a single character when the material teaches it as a word on its own (e.g. 我, 喝, 茶).
 - Fix obvious OCR or typing errors. Never invent items that are not in the material. Skip page numbers, instructions and headers.
 - If the material contains no Chinese, return empty arrays.
 
-Reply with only JSON: {"words":[{"zh":"喜欢","py":"xǐ huan","en":"to like","topics":["Feelings & states"]}],"sentences":[{"zh":"我喜欢喝茶。","py":"wǒ xǐ huan hē chá.","en":"I like to drink tea.","gloss":[{"py":"wǒ","en":"I"},{"py":"xǐ huan","en":"like"},{"py":"hē","en":"drink"},{"py":"chá","en":"tea"}],"topics":["Food & drink"]}]}`;
+Reply with only JSON: {"words":[{"zh":"喜欢","py":"xǐ huan","en":"to like","topics":["Feelings & states"],"core":true}],"sentences":[{"zh":"我喜欢喝茶。","py":"wǒ xǐ huan hē chá.","en":"I like to drink tea.","gloss":[{"py":"wǒ","en":"I"},{"py":"xǐ huan","en":"like"},{"py":"hē","en":"drink"},{"py":"chá","en":"tea"}],"topics":["Food & drink"],"core":true}]}`;
 function cleanTopics(t){if(!Array.isArray(t))return [];const out=[];for(let x of t){x=String(x||'').trim();if(!x||x.length>24)continue;const hit=TOPICS.find(T=>T.toLowerCase()===x.toLowerCase());x=hit||x.replace(/\b\w/g,c=>c.toUpperCase());if(!out.includes(x))out.push(x)}return out.slice(0,3)}
-function cleanExtract(res){const out=[];const add=(arr,type)=>{if(!Array.isArray(arr))return;for(const r of arr){const zh=String(r?.zh??'').trim();if(!zh||!HAN.test(zh))continue;const g=cleanGloss(r?.gloss);const o={type,zh,py:String(r?.py??'').trim(),en:String(r?.en??'').trim()};if(g)o.gloss=g.length>=2?g:[];o.topics=cleanTopics(r?.topics);out.push(o)}};add(res?.words,'word');add(res?.sentences,'sentence');return out}
+function cleanExtract(res){const out=[];const add=(arr,type)=>{if(!Array.isArray(arr))return;for(const r of arr){const zh=String(r?.zh??'').trim();if(!zh||!HAN.test(zh))continue;const g=cleanGloss(r?.gloss);const o={type,zh,py:String(r?.py??'').trim(),en:String(r?.en??'').trim()};if(r?.core===true)o.prio=1;else if(r?.core===false)o.prio=3;if(g)o.gloss=g.length>=2?g:[];o.topics=cleanTopics(r?.topics);out.push(o)}};add(res?.words,'word');add(res?.sentences,'sentence');return out}
 
 $('#extractBtn').onclick=async()=>{
   if(!sampleOK){renderAIState();return}
