@@ -110,7 +110,7 @@ Deno.serve(async (req) => {
         await ensureBucket();
         const lesson = String(body.lesson || "Unsorted").slice(0, 80);
         const safe = String(body.name || "file").replace(/[^\w.\- ]+/g, "_").slice(-120);
-        const path = `${encodeURIComponent(lesson)}/${Date.now()}-${safe}`;
+        const path = `${lesson.replace(/[^A-Za-z0-9 _.-]+/g, "_")}/${Date.now()}-${safe}`;
         const { data, error } = await sb.storage.from(BUCKET).createSignedUploadUrl(path);
         if (error) throw error;
         return json({ path, signedUrl: data.signedUrl });
@@ -123,7 +123,7 @@ Deno.serve(async (req) => {
         for (const d of dirs || []) {
           if (d.id) continue; // folders only
           const { data: fl } = await sb.storage.from(BUCKET).list(d.name, { limit: 1000, sortBy: { column: "created_at", order: "desc" } });
-          for (const f of fl || []) if (f.id) files.push({ path: `${d.name}/${f.name}`, lesson: decodeURIComponent(d.name), name: f.name.replace(/^\d+-/, ""), size: f.metadata?.size || 0, created: f.created_at });
+          for (const f of fl || []) if (f.id) files.push({ path: `${d.name}/${f.name}`, lesson: d.name, name: f.name.replace(/^\d+-/, ""), size: f.metadata?.size || 0, created: f.created_at });
         }
         return json({ files });
       }
