@@ -406,6 +406,20 @@ th,td{border-bottom:1px solid rgba(27,19,16,.25)}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 [hidden]{display:none!important}
+.sl-up{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.sl-group{display:grid;gap:8px}
+.sl-gh{font:700 13px/1.2 var(--display,inherit);text-transform:uppercase;letter-spacing:.06em;margin:6px 0 0}
+.sl-file{display:flex;align-items:center;gap:10px;padding:10px 12px;border:2px solid var(--ink);background:var(--surface);cursor:pointer;text-align:left;width:100%;font:inherit;color:inherit}
+.sl-file:hover{box-shadow:3px 3px 0 var(--ink)}
+.sl-ic{font:700 11px/1 var(--display,inherit);padding:6px 5px;background:var(--ink);color:var(--surface);min-width:38px;text-align:center}
+.sl-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.sl-meta{font-size:12px;opacity:.7;white-space:nowrap}
+.sl-del{border:0;background:transparent;font-size:18px;padding:2px 6px;cursor:pointer;color:inherit;opacity:.6}
+.viewer{position:fixed;inset:0;z-index:80;background:#111;display:flex;flex-direction:column}
+.viewer-bar{display:flex;align-items:center;gap:8px;padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top));background:var(--ink);color:var(--surface)}
+.viewer-bar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.viewer-bar a,.viewer-bar button{color:var(--surface);background:transparent;border:1px solid currentColor;padding:6px 10px;font:600 13px/1 inherit;text-decoration:none;cursor:pointer}
+.viewer iframe{flex:1;border:0;width:100%;background:#fff}
 </style>
 </head>
 <body>
@@ -418,6 +432,7 @@ th,td{border-bottom:1px solid rgba(27,19,16,.25)}
       <button role="tab" data-tab="add" aria-selected="false" id="tab-add">Add material</button>
       <button role="tab" data-tab="lessons" aria-selected="false" id="tab-lessons">Lessons</button>
       <button role="tab" data-tab="deck" aria-selected="false" id="tab-deck">Deck</button>
+      <button role="tab" data-tab="slides" aria-selected="false" id="tab-slides">Slides</button>
     </nav>
     <div class="sync" id="syncState">Loading…</div>
   </div>
@@ -494,6 +509,7 @@ th,td{border-bottom:1px solid rgba(27,19,16,.25)}
           <input type="file" id="fileInput" multiple accept=".pdf,.pptx,.ppt,.png,.jpg,.jpeg,.webp,.gif,.txt,.md,.csv,.docx,image/*,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden>
         </div>
         <div class="files" id="fileList"></div>
+        <label class="small"><input type="checkbox" id="saveToSlides" checked> Also save PowerPoint/PDF files to Slides</label>
         <div class="field">
           <label for="pasteText">Or paste text</label>
           <textarea id="pasteText" placeholder="Paste vocab lists, dialogues, homework…"></textarea>
@@ -553,6 +569,20 @@ th,td{border-bottom:1px solid rgba(27,19,16,.25)}
   </section>
 
   <!-- DECK -->
+  <section id="view-slides" hidden>
+    <div class="panel">
+      <div><div class="eyebrow">幻灯片 · Class slides</div><h2>Slides</h2></div>
+      <p class="small" style="margin:0;max-width:62ch">Your class decks, by lesson. Upload a deck here to keep it without making cards (good for re-adding old classes). Files you put through Add material are saved here too. PowerPoint and Word open in Microsoft's viewer through a private link that expires after an hour; PDFs open directly.</p>
+      <div class="sl-up">
+        <label class="small">Lesson <select class="sel" id="slLesson"></select></label>
+        <input class="sel" id="slNewLesson" placeholder="New lesson name" hidden style="min-width:160px">
+        <label class="btn primary">Upload deck<input type="file" id="slFile" multiple accept=".pptx,.ppt,.pdf,.docx,.doc,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint" hidden></label>
+      </div>
+      <div id="slStatus" class="small" aria-live="polite"></div>
+      <div id="slList" class="sl-group"></div>
+    </div>
+  </section>
+
   <section id="view-deck" hidden>
     <div class="panel ws-panel" id="wsPanel">
       <div><div class="eyebrow">写字练习 · Writing practice</div><h2>Writing sheet</h2></div>
@@ -784,9 +814,10 @@ function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTi
 
 /* ---------- tabs ---------- */
 function showTab(name){
-  ['practice','add','lessons','deck'].forEach(t=>{$('#view-'+t).hidden=t!==name;$('#tab-'+t).setAttribute('aria-selected',t===name)});
+  ['practice','add','lessons','deck','slides'].forEach(t=>{$('#view-'+t).hidden=t!==name;$('#tab-'+t).setAttribute('aria-selected',t===name)});
   if(name==='deck')renderDeck();
   if(name==='lessons')renderLessons();
+  if(name==='slides')renderSlides();
   if(name==='practice'&&!session)renderHome();
 }
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
@@ -1374,6 +1405,7 @@ $('#extractBtn').onclick=async()=>{
   extractCtl=new AbortController();const signal=extractCtl.signal;
   const texts=[],imgs=[];const asImg=$('#pdfAsImages').checked;
   try{
+    if($('#saveToSlides')?.checked&&Store.mode==='db'){for(const f of pending){if(/\.(pptx?|pdf|docx?)$/i.test(f.name)){try{await uploadDeck(f,lesson);log('Saved to Slides: '+f.name)}catch(err){log('Could not save '+f.name+' to Slides: '+(err.message||err))}}}}
     for(const f of pending){
       if(signal.aborted)throw {code:'cancelled'};
       const name=f.name.toLowerCase();
@@ -1791,6 +1823,65 @@ $('#lessonList').addEventListener('submit',async e=>{
   f.querySelector('button[type=submit]').textContent='Saving…';
   for(const it of its){const n=JSON.parse(JSON.stringify(it));n.lesson=to;await put(n).catch(()=>{})}
   if(openLesson===from)openLesson=to;lessonEdit=null;onData();renderLessons();toast(`Renamed to "${to}".`);
+});
+
+/* ---------- slides (class decks in Supabase Storage) ---------- */
+let slCache=null;
+const slKind=n=>{const e=(n.split('.').pop()||'').toLowerCase();return e==='pptx'||e==='ppt'?'PPT':e==='pdf'?'PDF':e==='docx'||e==='doc'?'DOC':e.toUpperCase()};
+const slSize=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
+async function uploadDeck(file,lesson){
+  if(Store.mode!=='db')throw new Error('Slides need the synced app.');
+  if(file.size>50*1048576)throw new Error(file.name+' is over 50 MB.');
+  const u=await api({op:'deck_upload',lesson,name:file.name});
+  const r=await fetch(u.signedUrl,{method:'PUT',headers:{'content-type':file.type||'application/octet-stream','x-upsert':'false'},body:file});
+  if(!r.ok)throw new Error('Upload failed ('+r.status+')');
+  slCache=null;return u.path;
+}
+function fillSlLesson(){
+  const sel=$('#slLesson');const cur=sel.value;sel.innerHTML='';
+  for(const l of lessons()){const o=document.createElement('option');o.value=l;o.textContent=l;sel.appendChild(o)}
+  const n=document.createElement('option');n.value='__new';n.textContent='New lesson…';sel.appendChild(n);
+  if(cur&&[...sel.options].some(o=>o.value===cur))sel.value=cur;
+  $('#slNewLesson').hidden=sel.value!=='__new';
+}
+$('#slLesson').onchange=()=>{$('#slNewLesson').hidden=$('#slLesson').value!=='__new'};
+$('#slFile').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';if(!files.length)return;
+  let lesson=$('#slLesson').value;if(lesson==='__new')lesson=$('#slNewLesson').value.trim();
+  if(!lesson){toast('Pick a lesson or type a new lesson name first.');return}
+  for(const f of files){$('#slStatus').textContent='Uploading '+f.name+'…';
+    try{await uploadDeck(f,lesson)}catch(err){toast(err.message||String(err))}}
+  $('#slStatus').textContent='';renderSlides();
+};
+async function renderSlides(){
+  fillSlLesson();
+  const box=$('#slList');
+  if(Store.mode!=='db'){box.innerHTML='<p class="small">Slides are stored in your Supabase project, so they need the synced app.</p>';return}
+  if(!slCache){box.innerHTML='<p class="small">Loading…</p>';
+    try{slCache=(await api({op:'deck_list'})).files||[]}catch(err){box.innerHTML='<p class="small">Could not load slides: '+esc(err.message||err)+'</p>';return}}
+  if(!slCache.length){box.innerHTML='<p class="small">No decks yet. Upload one above.</p>';return}
+  const order=lessons();const groups=new Map();
+  for(const f of slCache){if(!groups.has(f.lesson))groups.set(f.lesson,[]);groups.get(f.lesson).push(f)}
+  const keys=[...groups.keys()].sort((a,b)=>{const ia=order.indexOf(a),ib=order.indexOf(b);return (ia<0?999:ia)-(ib<0?999:ib)||a.localeCompare(b)});
+  box.innerHTML=keys.map(l=>'<div class="sl-gh">'+esc(l)+'</div>'+groups.get(l).sort((a,b)=>(b.created||'').localeCompare(a.created||'')).map(f=>
+    '<div style="display:flex;gap:6px"><button class="sl-file" data-slopen="'+esc(f.path)+'" data-slname="'+esc(f.name)+'"><span class="sl-ic">'+esc(slKind(f.name))+'</span><span class="sl-name">'+esc(f.name)+'</span><span class="sl-meta">'+esc(slSize(f.size||0))+'</span></button><button class="sl-del" title="Delete" aria-label="Delete '+esc(f.name)+'" data-sldel="'+esc(f.path)+'" data-slname="'+esc(f.name)+'">✕</button></div>').join('')).join('');
+}
+async function openDeck(path,name){
+  const v=document.createElement('div');v.className='viewer';
+  v.innerHTML='<div class="viewer-bar"><b></b><a target="_blank" rel="noopener" hidden>Open in browser</a><button type="button">Close</button></div><iframe title="Slides" allowfullscreen></iframe>';
+  v.querySelector('b').textContent=name;document.body.appendChild(v);
+  v.querySelector('button').onclick=()=>v.remove();
+  try{const {url}=await api({op:'deck_url',path});
+    const pdf=/\.pdf$/i.test(name);
+    const src=pdf?url:'https://view.officeapps.live.com/op/embed.aspx?src='+encodeURIComponent(url);
+    v.querySelector('iframe').src=src;
+    const a=v.querySelector('a');a.href=pdf?url:'https://view.officeapps.live.com/op/view.aspx?src='+encodeURIComponent(url);a.hidden=false;
+  }catch(err){v.remove();toast('Could not open: '+(err.message||err))}
+}
+document.addEventListener('click',async e=>{
+  const o=e.target.closest('[data-slopen]');if(o){openDeck(o.dataset.slopen,o.dataset.slname);return}
+  const d=e.target.closest('[data-sldel]');if(d){if(!confirm('Delete '+d.dataset.slname+' from Slides? Cards made from it stay.'))return;
+    try{await api({op:'deck_del',path:d.dataset.sldel});slCache=null;renderSlides()}catch(err){toast('Could not delete: '+(err.message||err))}}
 });
 
 /* ---------- backup import ---------- */
